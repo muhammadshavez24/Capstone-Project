@@ -1,8 +1,6 @@
 # Airtel Care and Retention Desk
 
-An offline, reproducible analytics, churn-modeling, and grounded care-assistant pipeline for synthetic Airtel mobile and home-fibre operations (data ending 31 October 2026).
-
----
+An offline, reproducible analytics, churn-modeling, and grounded care-assistant pipeline for synthetic Airtel mobile and home-fibre operations.
 
 ## How to run
 
