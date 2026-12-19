@@ -1,0 +1,14 @@
+.env
+data/care.db
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.venv/
+venv/
+.ipynb
+*.ipynb
+*.png
+*.jpg
+*.jpeg
+*.pdf
+.DS_Store
