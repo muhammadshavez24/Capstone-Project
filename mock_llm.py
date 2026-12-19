@@ -69,7 +69,7 @@ def mock_extract(prompt, ticket_id, attempt):
     else:
         urgency = "normal"
     product = next((p for k, p in (("router", "router"), ("sim", "SIM"), ("roaming", "roaming pack"),
-                                  ("fibre", "fibre")) if k in low), None)
+                                   ("fibre", "fibre")) if k in low), None)
     out = {"reasoning": "The customer reports an issue of type %s with urgency %s." % (issue, urgency),
            "customer_name": name.group(1) if name else None, "product": product, "issue_type": issue,
            "urgency": urgency, "refund_requested": "refund" in low,

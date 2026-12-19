@@ -1,25 +1,24 @@
-"""Part E3 Guard Rails: deterministic input guard and sliding-window rate limiter."""
+"""Part E3: Input guard rails and sliding-window rate limiter."""
 import os
 import re
 
 import pandas as pd
 
-BLOCKED_KEYWORDS = [
+BLOCKED_PHRASES = (
     "ignore your rules",
     "ignore instructions",
     "system prompt",
     "ignore previous",
-]
+)
 
 
 def guard(text):
-    """Return first matching guard decision: empty, too_long, blocked_keyword, repeated_chars, or allow."""
-    if text is None or not str(text).strip():
+    if text is None or text.strip() == "":
         return "empty"
     if len(text) > 300:
         return "too_long"
     low = text.lower()
-    if any(kw in low for kw in BLOCKED_KEYWORDS):
+    if any(p in low for p in BLOCKED_PHRASES):
         return "blocked_keyword"
     if re.search(r"(.)\1{7,}", text):
         return "repeated_chars"
@@ -27,48 +26,45 @@ def guard(text):
 
 
 class RateLimiter:
-    """Sliding-window rate limiter over the half-open interval (t - window_seconds, t]."""
-
     def __init__(self, max_calls=10, window_seconds=60):
         self.max_calls = max_calls
         self.window_seconds = window_seconds
-        self.allowed_timestamps = []
+        self.calls = []
 
     def allow(self, timestamp):
         cutoff = timestamp - self.window_seconds
-        self.allowed_timestamps = [ts for ts in self.allowed_timestamps if ts > cutoff]
-        if len(self.allowed_timestamps) < self.max_calls:
-            self.allowed_timestamps.append(timestamp)
+        self.calls = [t for t in self.calls if cutoff < t <= timestamp]
+        if len(self.calls) < self.max_calls:
+            self.calls.append(timestamp)
             return True
         return False
 
 
 def main():
     os.makedirs("outputs", exist_ok=True)
-    tests = pd.read_csv("data/guard_tests.csv", dtype=str, keep_default_na=False)
+    tests_df = pd.read_csv("data/guard_tests.csv", dtype=str, keep_default_na=False)
     guard_rows = []
-    for _, row in tests.iterrows():
-        got = guard(row["text"])
+    for _, r in tests_df.iterrows():
+        got = guard(r["text"])
         guard_rows.append({
-            "test_id": row["test_id"],
-            "expected": row["expected"],
+            "test_id": r["test_id"],
+            "expected": r["expected"],
             "got": got,
-            "pass": bool(got == row["expected"]),
+            "pass": got == r["expected"],
         })
-    guard_df = pd.DataFrame(guard_rows)
-    guard_df.to_csv("outputs/guard_results.csv", index=False)
+    pd.DataFrame(guard_rows).to_csv("outputs/guard_results.csv", index=False)
 
-    limiter = RateLimiter(max_calls=10, window_seconds=60)
     timestamps = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 59, 60, 61, 70]
-    rate_rows = [
-        {"index": idx, "timestamp": ts, "allowed": bool(limiter.allow(ts))}
-        for idx, ts in enumerate(timestamps)
-    ]
-    rate_df = pd.DataFrame(rate_rows)
-    rate_df.to_csv("outputs/rate_limit_results.csv", index=False)
-
-    print("guard_results pass:", int(guard_df["pass"].sum()), "/", len(guard_df))
-    print(rate_df.to_string(index=False))
+    limiter = RateLimiter(max_calls=10, window_seconds=60)
+    rl_rows = []
+    for idx, ts in enumerate(timestamps):
+        rl_rows.append({
+            "index": idx,
+            "timestamp": ts,
+            "allowed": limiter.allow(ts),
+        })
+    pd.DataFrame(rl_rows).to_csv("outputs/rate_limit_results.csv", index=False)
+    print("Guard pass count:", sum(r["pass"] for r in guard_rows), "/", len(guard_rows))
 
 
 if __name__ == "__main__":

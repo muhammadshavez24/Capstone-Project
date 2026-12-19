@@ -1,4 +1,4 @@
-"""Part C Chart Contract Tests."""
+"""Part C Task 5: Contract tests for charts.py."""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt

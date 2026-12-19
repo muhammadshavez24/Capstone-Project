@@ -1,6 +1,5 @@
-"""Part E4 Care Console Tests via Streamlit AppTest."""
+"""Part E4: AppTest suite for the Streamlit care console."""
 from pathlib import Path
-
 from streamlit.testing.v1 import AppTest
 
 from mock_llm import FALLBACK
@@ -15,7 +14,7 @@ def ask(at, question):
 
 def test_app_flow():
     at = AppTest.from_file(APP, default_timeout=30).run()
-    assert not at.exception  # (a) starts without exception
+    assert not at.exception  # (a)
 
     ask(at, "What is the early closure fee on a two year contract?")
     assert len(at.success) == 1 and "1,500" in at.success[0].value  # (b)

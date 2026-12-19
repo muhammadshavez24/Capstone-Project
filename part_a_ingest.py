@@ -1,4 +1,4 @@
-"""Part A Ticket Ingestion: paginated, rate-limited fetch from MockTicketAPI."""
+"""Part A Task 2: Paginated, rate-limited ticket ingestion with backoff and deduplication."""
 import json
 import os
 import time
@@ -8,18 +8,16 @@ import requests
 from mock_api import MockTicketAPI
 
 
-def _raise_for_status(resp):
-    """Raise RuntimeError immediately on 400/401 client/auth errors without retrying."""
-    if resp.status_code in (400, 401):
-        raise RuntimeError(f"HTTP {resp.status_code} error from ticket API")
+def fetch_all(api, per_page=50, sleep=time.sleep, headers=None):
+    """Fetch all pages from the ticket API with retry/backoff and deduplication.
 
+    Returns (unique_rows, stats).
+    """
+    if headers is None:
+        token = os.environ.get("CARE_API_TOKEN", "demo-key")
+        headers = {"Authorization": f"Bearer {token}"}
 
-def fetch_all(api, per_page=50, sleep=time.sleep):
-    """Fetch all ticket pages from `api`, handling 429 Retry-After, timeouts, and deduplication."""
-    token = os.environ.get("CARE_API_TOKEN", "demo-key")
-    headers = {"Authorization": f"Bearer {token}"}
-
-    raw_rows = []
+    all_rows = []
     api_calls = 0
     pages_with_data = 0
     rate_limited_429 = 0
@@ -37,47 +35,51 @@ def fetch_all(api, per_page=50, sleep=time.sleep):
                 timeouts += 1
                 consecutive_failures += 1
                 if consecutive_failures >= 5:
-                    raise RuntimeError(f"Exceeded 5 consecutive failures on page {page}")
-                wait_s = 2 ** (consecutive_failures - 1)
-                sleep(wait_s)
-                simulated_wait_seconds += wait_s
+                    raise RuntimeError(f"Page {page} failed after {consecutive_failures} consecutive timeouts")
+                wait = 2 ** (consecutive_failures - 1)
+                sleep(wait)
+                simulated_wait_seconds += wait
                 continue
 
-            _raise_for_status(resp)
+            if resp.status_code in (400, 401):
+                raise RuntimeError(f"API error {resp.status_code} on page {page}")
 
             if resp.status_code == 429:
                 rate_limited_429 += 1
                 consecutive_failures += 1
                 if consecutive_failures >= 5:
-                    raise RuntimeError(f"Exceeded 5 consecutive failures on page {page}")
+                    raise RuntimeError(f"Page {page} failed after {consecutive_failures} consecutive 429 responses")
                 retry_after = resp.headers.get("Retry-After")
-                wait_s = int(retry_after) if retry_after is not None else 2 ** (consecutive_failures - 1)
-                sleep(wait_s)
-                simulated_wait_seconds += wait_s
+                wait = int(retry_after) if retry_after is not None else 2 ** (consecutive_failures - 1)
+                sleep(wait)
+                simulated_wait_seconds += wait
                 continue
 
-            data = resp.json()
+            if not resp.ok:
+                raise RuntimeError(f"Unexpected HTTP status {resp.status_code} on page {page}")
+
+            payload = resp.json()
             break
 
-        if not data:
+        if not payload:
             break
 
         pages_with_data += 1
-        raw_rows.extend(data)
+        all_rows.extend(payload)
         page += 1
 
-    seen_ids = set()
+    seen = set()
     unique_rows = []
-    for row in raw_rows:
+    for row in all_rows:
         tid = row["ticket_id"]
-        if tid not in seen_ids:
-            seen_ids.add(tid)
+        if tid not in seen:
+            seen.add(tid)
             unique_rows.append(row)
 
     stats = {
-        "raw_rows_fetched": len(raw_rows),
+        "raw_rows_fetched": len(all_rows),
         "unique_tickets": len(unique_rows),
-        "duplicates_removed": len(raw_rows) - len(unique_rows),
+        "duplicates_removed": len(all_rows) - len(unique_rows),
         "api_calls": api_calls,
         "pages_with_data": pages_with_data,
         "rate_limited_429": rate_limited_429,
@@ -87,26 +89,33 @@ def fetch_all(api, per_page=50, sleep=time.sleep):
     return unique_rows, stats
 
 
+def test_auth_failure():
+    """Call a fresh MockTicketAPI once without Authorization header through fetch_all error handling."""
+    api = MockTicketAPI()
+    auth_status = None
+    auth_retried = False
+    try:
+        fetch_all(api, per_page=50, sleep=lambda s: None, headers={})
+    except RuntimeError as exc:
+        msg = str(exc)
+        if "401" in msg:
+            auth_status = 401
+        auth_retried = api.calls > 1
+    return auth_status, auth_retried
+
+
 def main():
     os.makedirs("outputs", exist_ok=True)
-    _, stats = fetch_all(MockTicketAPI(), per_page=50, sleep=lambda s: None)
-
-    probe_api = MockTicketAPI()
-    auth_failure_status = None
-    try:
-        resp = probe_api.get(page=1, per_page=50, headers={})
-        _raise_for_status(resp)
-    except RuntimeError as exc:
-        parts = str(exc).split()
-        auth_failure_status = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 401
-    auth_failure_retried = probe_api.calls > 1
-
-    stats["auth_failure_status"] = auth_failure_status
-    stats["auth_failure_retried"] = auth_failure_retried
+    api = MockTicketAPI()
+    rows, stats = fetch_all(api, per_page=50, sleep=lambda s: None)
+    auth_status, auth_retried = test_auth_failure()
+    stats["auth_failure_status"] = auth_status
+    stats["auth_failure_retried"] = auth_retried
 
     with open("outputs/ingest_report.json", "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)
-    print("ingest_report.json:", stats)
+    print("Ingest report written:", stats)
+    return rows, stats
 
 
 if __name__ == "__main__":
